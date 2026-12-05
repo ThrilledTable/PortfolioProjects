@@ -5,7 +5,7 @@ import { useStore } from '../store/useStore';
 import ScreenContainer from '../components/ScreenContainer';
 import { useDialog } from '../components/DialogProvider';
 import { colors, radius, spacing } from '../theme/theme';
-import { WeightUnit } from '../types';
+import { Macros, WeightUnit } from '../types';
 import { exportBackup, importBackup } from '../utils/backup';
 
 function ToggleSetting({
@@ -42,6 +42,12 @@ export default function SettingsScreen() {
   const dialog = useDialog();
 
   const [restText, setRestText] = useState(String(settings.defaultRestSeconds));
+  const [macroText, setMacroText] = useState({
+    calories: String(settings.macroTargets.calories),
+    protein: String(settings.macroTargets.protein),
+    carbs: String(settings.macroTargets.carbs),
+    fat: String(settings.macroTargets.fat),
+  });
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
 
@@ -52,6 +58,25 @@ export default function SettingsScreen() {
   };
 
   const selectUnit = (unit: WeightUnit) => updateSettings({ unit });
+
+  const commitMacro = (key: keyof Macros) => {
+    const value = Math.max(0, Math.round(Number(macroText[key]) || 0));
+    updateSettings({ macroTargets: { ...settings.macroTargets, [key]: value } });
+    setMacroText({ ...macroText, [key]: String(value) });
+  };
+
+  const macroField = (key: keyof Macros, label: string) => (
+    <View style={{ flex: 1, gap: 6 }}>
+      <Text style={styles.macroLabel}>{label}</Text>
+      <TextInput
+        style={styles.input}
+        value={macroText[key]}
+        onChangeText={(v) => setMacroText({ ...macroText, [key]: v.replace(/[^0-9]/g, '') })}
+        onBlur={() => commitMacro(key)}
+        keyboardType="number-pad"
+      />
+    </View>
+  );
 
   const handleExport = async () => {
     setExporting(true);
@@ -80,7 +105,16 @@ export default function SettingsScreen() {
     );
     if (!confirmed) return;
     restoreFromBackup(data);
-    setRestText(String(data.settings.defaultRestSeconds));
+    // Read back from the store rather than the file: a backup written before a
+    // setting existed has no value for it, and the store fills in the default.
+    const restored = useStore.getState().settings;
+    setRestText(String(restored.defaultRestSeconds));
+    setMacroText({
+      calories: String(restored.macroTargets.calories),
+      protein: String(restored.macroTargets.protein),
+      carbs: String(restored.macroTargets.carbs),
+      fat: String(restored.macroTargets.fat),
+    });
   };
 
   return (
@@ -124,6 +158,20 @@ export default function SettingsScreen() {
         value={settings.keepAwakeDuringWorkout}
         onValueChange={(keepAwakeDuringWorkout) => updateSettings({ keepAwakeDuringWorkout })}
       />
+
+      <Text style={styles.label}>Daily Macro Targets</Text>
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        {macroField('calories', 'Calories')}
+        {macroField('protein', 'Protein (g)')}
+      </View>
+      <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
+        {macroField('carbs', 'Carbs (g)')}
+        {macroField('fat', 'Fat (g)')}
+      </View>
+      <Text style={styles.hint}>
+        What the bars on the Food tab are measured against. Nothing is calculated for you — set them
+        to whatever you or your coach decided on.
+      </Text>
 
       <Text style={styles.label}>Backup</Text>
       <Pressable style={styles.actionRow} onPress={handleExport} disabled={exporting}>
@@ -175,6 +223,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   hint: { color: colors.textMuted, fontSize: 12, marginTop: spacing.xs },
+  macroLabel: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',

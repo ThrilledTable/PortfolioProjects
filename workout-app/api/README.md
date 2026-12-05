@@ -15,6 +15,7 @@ and picked up on another device.
 | GET    | `/api/sync`          | Pull the stored snapshot |
 | GET    | `/api/health`        | Setup check: is a database attached and has the schema been run |
 | POST   | `/api/sync`          | Push a snapshot, guarded by `baseRevision` |
+| POST   | `/api/nutrition-label` | Read a photographed nutrition label (no account needed) |
 
 Anything under `api/_lib/` is shared code. Vercel does not route files whose
 name starts with `_`, so those are not reachable as endpoints.
@@ -36,7 +37,20 @@ name starts with `_`, so those are not reachable as endpoints.
 
    Every statement is `IF NOT EXISTS`, so re-running it is safe.
 
-3. **Point the phone at the deployment.** The web build calls `/api/...` on its
+3. **Add an Anthropic API key, for label scanning only.** The Food tab's
+   "Scan label" reads the photo with Claude, which happens on the server
+   because the key must not ship in the app. Add `ANTHROPIC_API_KEY` under
+   Settings → Environment Variables for Production and Preview. Without it the
+   endpoint answers `503 not_configured` and the app says scanning is not set
+   up; everything else on the Food tab keeps working. `NUTRITION_MODEL`
+   optionally overrides the model, which otherwise defaults to Opus.
+
+   The endpoint takes no token, because the app has no account requirement, so
+   it is rate limited per instance and capped at ~1.5 MB of image.
+   `api/_lib/memoryRateLimit.ts` says plainly what that does and does not
+   protect against.
+
+4. **Point the phone at the deployment.** The web build calls `/api/...` on its
    own origin and needs no configuration. A native build has no origin, so it
    falls back to the production URL in `src/api/client.ts`. To target a
    different deployment, set `EXPO_PUBLIC_API_URL` before starting Expo:
@@ -45,7 +59,7 @@ name starts with `_`, so those are not reachable as endpoints.
    EXPO_PUBLIC_API_URL=https://your-deployment.vercel.app npx expo start
    ```
 
-Until step 1 is done the endpoints return `503 not_configured`, and the app
+Until step 1 is done the account and sync endpoints return `503 not_configured`, and the app
 keeps working offline.
 
 To check where you are, open `/api/health` in a browser. It answers in

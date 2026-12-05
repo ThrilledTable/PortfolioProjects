@@ -1,3 +1,5 @@
+import { MealSlot } from '../types';
+
 export type WorkoutStackParamList = {
   WorkoutHome: undefined;
   ExerciseHistory: { exerciseId: string };
@@ -24,9 +26,17 @@ export type MoreStackParamList = {
   Bodyweight: undefined;
 };
 
+export type FoodStackParamList = {
+  FoodHome: undefined;
+  AddFood: { date: string; meal: MealSlot };
+  Recipes: undefined;
+  RecipeEditor: { recipeId?: string };
+};
+
 export type RootTabParamList = {
   Workout: undefined;
   Mesos: { screen: keyof MesosStackParamList } | undefined;
   Exercises: undefined;
+  Food: undefined;
   More: undefined;
 };

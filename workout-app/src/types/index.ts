@@ -173,4 +173,69 @@ export interface Settings {
   keepAwakeDuringWorkout: boolean;
   /** Last bar weight picked in the plate calculator, in the display unit's own terms. */
   barWeight: number;
+  /** What a day is aiming at. Zero on a macro means "not tracking that one". */
+  macroTargets: Macros;
+}
+
+// ---------------------------------------------------------------------------
+// Nutrition
+// ---------------------------------------------------------------------------
+
+export const MEAL_SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'] as const;
+export type MealSlot = (typeof MEAL_SLOTS)[number];
+
+/** Calories plus the three macros, in grams. */
+export interface Macros {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export const EMPTY_MACROS: Macros = { calories: 0, protein: 0, carbs: 0, fat: 0 };
+
+/** A food you can log again: a label you scanned, a barcode, or one you typed. */
+export interface FoodItem {
+  id: string;
+  name: string;
+  brand?: string;
+  /** The serving as the label words it, e.g. "1 cup (240 ml)". Display only. */
+  servingLabel: string;
+  perServing: Macros;
+  /** Set when it came from a barcode, so the same product is found again. */
+  barcode?: string;
+  /** How it got here, for the "where did this come from" line. */
+  source?: 'label' | 'barcode' | 'manual';
+}
+
+export interface RecipeIngredient {
+  foodId: string;
+  /** Servings of that food in the whole recipe, not per portion. */
+  servings: number;
+}
+
+/** Several foods logged as one thing. */
+export interface Recipe {
+  id: string;
+  name: string;
+  /** Portions the whole recipe makes; one logged portion is 1/makes of it. */
+  makes: number;
+  ingredients: RecipeIngredient[];
+}
+
+export interface FoodLogEntry {
+  id: string;
+  /** The local calendar day, YYYY-MM-DD. */
+  date: string;
+  meal: MealSlot;
+  /**
+   * Name and macros are COPIES taken at the moment of logging, not looked up
+   * through `foodId`. Correcting a food's label later must not silently rewrite
+   * what you ate last week.
+   */
+  name: string;
+  servings: number;
+  macros: Macros;
+  foodId?: string;
+  recipeId?: string;
 }

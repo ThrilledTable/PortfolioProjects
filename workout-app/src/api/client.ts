@@ -38,14 +38,16 @@ interface RequestOptions {
   body?: unknown;
   token?: string | null;
   signal?: AbortSignal;
+  /** Override for requests that legitimately take longer, such as a label scan. */
+  timeoutMs?: number;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, token } = options;
+  const { method = 'GET', body, token, timeoutMs = TIMEOUT_MS } = options;
   const controller = new AbortController();
   // A phone that has drifted out of signal will otherwise hang the UI until
   // the platform's own (much longer) timeout.
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
   try {

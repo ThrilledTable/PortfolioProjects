@@ -18,12 +18,17 @@ import SettingsScreen from '../screens/SettingsScreen';
 import AccountScreen from '../screens/AccountScreen';
 import ToolsScreen from '../screens/ToolsScreen';
 import BodyweightScreen from '../screens/BodyweightScreen';
+import FoodHomeScreen from '../screens/FoodHomeScreen';
+import AddFoodScreen from '../screens/AddFoodScreen';
+import RecipesScreen from '../screens/RecipesScreen';
+import RecipeEditorScreen from '../screens/RecipeEditorScreen';
 
 import {
   WorkoutStackParamList,
   MesosStackParamList,
   ExercisesStackParamList,
   MoreStackParamList,
+  FoodStackParamList,
 } from './types';
 
 const Tab = createBottomTabNavigator();
@@ -31,6 +36,7 @@ const WorkoutStack = createNativeStackNavigator<WorkoutStackParamList>();
 const MesosStack = createNativeStackNavigator<MesosStackParamList>();
 const ExercisesStack = createNativeStackNavigator<ExercisesStackParamList>();
 const MoreStack = createNativeStackNavigator<MoreStackParamList>();
+const FoodStack = createNativeStackNavigator<FoodStackParamList>();
 
 const screenOptions = {
   headerStyle: { backgroundColor: colors.surface },
@@ -81,6 +87,17 @@ function MoreStackNavigator() {
   );
 }
 
+function FoodStackNavigator() {
+  return (
+    <FoodStack.Navigator screenOptions={screenOptions}>
+      <FoodStack.Screen name="FoodHome" component={FoodHomeScreen} options={{ headerShown: false }} />
+      <FoodStack.Screen name="AddFood" component={AddFoodScreen} options={{ title: 'Add Food' }} />
+      <FoodStack.Screen name="Recipes" component={RecipesScreen} options={{ title: 'Recipes' }} />
+      <FoodStack.Screen name="RecipeEditor" component={RecipeEditorScreen} options={{ title: 'Recipe' }} />
+    </FoodStack.Navigator>
+  );
+}
+
 const navTheme: Theme = {
   ...DarkTheme,
   colors: {
@@ -97,6 +114,7 @@ const tabIcon: Record<string, keyof typeof Ionicons.glyphMap> = {
   Workout: 'calendar-outline',
   Mesos: 'folder-outline',
   Exercises: 'barbell-outline',
+  Food: 'nutrition-outline',
   More: 'ellipsis-horizontal-circle-outline',
 };
 
@@ -117,6 +135,7 @@ export default function RootNavigator() {
         <Tab.Screen name="Workout" component={WorkoutStackNavigator} />
         <Tab.Screen name="Mesos" component={MesosStackNavigator} options={{ tabBarLabel: 'Builder' }} />
         <Tab.Screen name="Exercises" component={ExercisesStackNavigator} />
+        <Tab.Screen name="Food" component={FoodStackNavigator} />
         <Tab.Screen name="More" component={MoreStackNavigator} />
       </Tab.Navigator>
     </NavigationContainer>

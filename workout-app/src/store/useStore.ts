@@ -16,6 +16,12 @@ import {
   ActivePosition,
   BodyweightEntry,
   Settings,
+  FoodItem,
+  FoodLogEntry,
+  Recipe,
+  Macros,
+  MealSlot,
+  EMPTY_MACROS,
 } from '../types';
 import { SEED_EXERCISES, SEED_VERSION } from '../data/seedExercises';
 import { genId } from '../utils/id';
@@ -37,6 +43,10 @@ export interface BackupData {
   settings: Settings;
   /** Added after the first backups shipped, so restores must tolerate its absence. */
   bodyweight?: BodyweightEntry[];
+  /** Same: absent in any backup written before nutrition tracking existed. */
+  foods?: FoodItem[];
+  recipes?: Recipe[];
+  foodLog?: FoodLogEntry[];
 }
 
 interface StoreState {
@@ -103,6 +113,24 @@ interface StoreState {
   addBodyweightEntry: (weight: number, note?: string) => void;
   deleteBodyweightEntry: (id: string) => void;
 
+  foods: FoodItem[];
+  recipes: Recipe[];
+  foodLog: FoodLogEntry[];
+  addFood: (data: Omit<FoodItem, 'id'>) => FoodItem;
+  updateFood: (id: string, patch: Partial<Omit<FoodItem, 'id'>>) => void;
+  deleteFood: (id: string) => void;
+  findFoodByBarcode: (barcode: string) => FoodItem | undefined;
+  addRecipe: (data: Omit<Recipe, 'id'>) => Recipe;
+  updateRecipe: (id: string, patch: Partial<Omit<Recipe, 'id'>>) => void;
+  deleteRecipe: (id: string) => void;
+  recipePortionMacros: (recipe: Recipe) => Macros;
+  logFood: (date: string, meal: MealSlot, food: FoodItem, servings: number) => void;
+  logRecipe: (date: string, meal: MealSlot, recipe: Recipe, portions: number) => void;
+  updateLogEntry: (id: string, servings: number) => void;
+  deleteLogEntry: (id: string) => void;
+  dayEntries: (date: string) => FoodLogEntry[];
+  dayTotals: (date: string) => Macros;
+
   getBackupData: () => BackupData;
   restoreFromBackup: (data: BackupData) => void;
 }
@@ -113,6 +141,7 @@ const DEFAULT_SETTINGS: Settings = {
   restTimerNotifications: true,
   keepAwakeDuringWorkout: true,
   barWeight: 45,
+  macroTargets: { calories: 2200, protein: 170, carbs: 220, fat: 70 },
 };
 
 export function isValidBackupData(data: unknown): data is BackupData {
@@ -152,6 +181,22 @@ const topUpSeeds = (saved: Exercise[] | undefined, savedVersion: number | undefi
   const have = new Set(saved.map((e) => e.id));
   return [...saved, ...SEED_EXERCISES.filter((e) => !have.has(e.id))];
 };
+
+const scaleMacros = (m: Macros, by: number): Macros => ({
+  calories: Math.round(m.calories * by),
+  // One decimal: a label's 2.5 g should not become 3, and 0.1 g of difference
+  // is noise either way.
+  protein: Math.round(m.protein * by * 10) / 10,
+  carbs: Math.round(m.carbs * by * 10) / 10,
+  fat: Math.round(m.fat * by * 10) / 10,
+});
+
+const addMacros = (a: Macros, b: Macros): Macros => ({
+  calories: a.calories + b.calories,
+  protein: Math.round((a.protein + b.protein) * 10) / 10,
+  carbs: Math.round((a.carbs + b.carbs) * 10) / 10,
+  fat: Math.round((a.fat + b.fat) * 10) / 10,
+});
 
 /** Rewrite one day of one block, leaving every other block and day untouched. */
 const mapDay = (
@@ -308,6 +353,9 @@ export const useStore = create<StoreState>()(
       active: null,
       settings: DEFAULT_SETTINGS,
       bodyweight: [],
+      foods: [],
+      recipes: [],
+      foodLog: [],
 
       addExercise: (data) => {
         const exercise: Exercise = { ...data, id: genId(), custom: true };
@@ -796,6 +844,92 @@ export const useStore = create<StoreState>()(
         set((s) => ({ bodyweight: s.bodyweight.filter((e) => e.id !== id) }));
       },
 
+      addFood: (data) => {
+        const food: FoodItem = { ...data, id: genId() };
+        set((s) => ({ foods: [...s.foods, food] }));
+        return food;
+      },
+      updateFood: (id, patch) => {
+        set((s) => ({ foods: s.foods.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
+      },
+      deleteFood: (id) => {
+        set((s) => ({
+          foods: s.foods.filter((f) => f.id !== id),
+          // A recipe that loses an ingredient would silently under-count, so
+          // drop the reference too rather than leave it dangling.
+          recipes: s.recipes.map((r) => ({
+            ...r,
+            ingredients: r.ingredients.filter((i) => i.foodId !== id),
+          })),
+        }));
+      },
+      findFoodByBarcode: (barcode) => get().foods.find((f) => f.barcode === barcode),
+
+      addRecipe: (data) => {
+        const recipe: Recipe = { ...data, id: genId() };
+        set((s) => ({ recipes: [...s.recipes, recipe] }));
+        return recipe;
+      },
+      updateRecipe: (id, patch) => {
+        set((s) => ({ recipes: s.recipes.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
+      },
+      deleteRecipe: (id) => {
+        set((s) => ({ recipes: s.recipes.filter((r) => r.id !== id) }));
+      },
+      recipePortionMacros: (recipe) => {
+        const { foods } = get();
+        const whole = recipe.ingredients.reduce((total, ing) => {
+          const food = foods.find((f) => f.id === ing.foodId);
+          return food ? addMacros(total, scaleMacros(food.perServing, ing.servings)) : total;
+        }, EMPTY_MACROS);
+        return scaleMacros(whole, 1 / Math.max(1, recipe.makes));
+      },
+
+      logFood: (date, meal, food, servings) => {
+        const entry: FoodLogEntry = {
+          id: genId(),
+          date,
+          meal,
+          name: food.brand ? `${food.brand} ${food.name}` : food.name,
+          servings,
+          macros: scaleMacros(food.perServing, servings),
+          foodId: food.id,
+        };
+        set((s) => ({ foodLog: [...s.foodLog, entry] }));
+      },
+      logRecipe: (date, meal, recipe, portions) => {
+        const perPortion = get().recipePortionMacros(recipe);
+        const entry: FoodLogEntry = {
+          id: genId(),
+          date,
+          meal,
+          name: recipe.name,
+          servings: portions,
+          macros: scaleMacros(perPortion, portions),
+          recipeId: recipe.id,
+        };
+        set((s) => ({ foodLog: [...s.foodLog, entry] }));
+      },
+      updateLogEntry: (id, servings) => {
+        set((s) => ({
+          foodLog: s.foodLog.map((e) => {
+            if (e.id !== id || e.servings === 0) return e;
+            // Rescale from what was logged, so the entry stays true to the
+            // macros of the moment even if the food has been edited since.
+            const perServing = scaleMacros(e.macros, 1 / e.servings);
+            return { ...e, servings, macros: scaleMacros(perServing, servings) };
+          }),
+        }));
+      },
+      deleteLogEntry: (id) => {
+        set((s) => ({ foodLog: s.foodLog.filter((e) => e.id !== id) }));
+      },
+      dayEntries: (date) => get().foodLog.filter((e) => e.date === date),
+      dayTotals: (date) =>
+        get()
+          .foodLog.filter((e) => e.date === date)
+          .reduce((total, e) => addMacros(total, e.macros), EMPTY_MACROS),
+
       getBackupData: () => {
         const s = get();
         return {
@@ -805,6 +939,9 @@ export const useStore = create<StoreState>()(
           active: s.active,
           settings: s.settings,
           bodyweight: s.bodyweight,
+          foods: s.foods,
+          recipes: s.recipes,
+          foodLog: s.foodLog,
         };
       },
 
@@ -817,6 +954,10 @@ export const useStore = create<StoreState>()(
           settings: withSettingsDefaults(data.settings),
           // Absent in backups written before body-weight tracking existed.
           bodyweight: data.bodyweight ?? [],
+          // Likewise for anything written before nutrition tracking.
+          foods: data.foods ?? [],
+          recipes: data.recipes ?? [],
+          foodLog: data.foodLog ?? [],
         });
       },
 
@@ -845,6 +986,9 @@ export const useStore = create<StoreState>()(
       partialize: (s) => ({
         exercises: s.exercises,
         seedVersion: s.seedVersion,
+        foods: s.foods,
+        recipes: s.recipes,
+        foodLog: s.foodLog,
         mesocycles: s.mesocycles,
         sessions: s.sessions,
         active: s.active,
